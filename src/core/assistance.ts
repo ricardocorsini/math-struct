@@ -54,6 +54,8 @@ export function definitionsAt(
 ) {
   const visible = new Map<string, Suggestion>();
   const prior = new Map<string, Suggestion>();
+  const inactive = new Set<string>();
+  const invalid = (result?: Result) => !!result?.error && !result.hasValue && result.value === undefined;
   const current = doc.blocks.find((block) => block.id === regionId);
   let currentGlobal = false;
   try {
@@ -84,10 +86,11 @@ export function definitionsAt(
       continue;
     const result = results.get(block.id);
     const into = global ? visible : prior;
+    if (block.disabled) inactive.add(block.id);
     for (const symbol of targets ?? [name]) {
       if (global && into.has(symbol)) continue;
-      if (!result || (result.error && result.value === undefined)) {
-        if (!targets)
+      if (!result || block.disabled || invalid(result)) {
+        if (!targets || block.disabled)
           into.set(symbol, {
             name: symbol,
             kind: "variable",
@@ -112,10 +115,7 @@ export function definitionsAt(
   }
   for (const [name, value] of prior) visible.set(name, value);
   for (const [name, value] of visible)
-    if (
-      results.get(value.definitionId!)?.error &&
-      results.get(value.definitionId!)?.value === undefined
-    )
+    if (inactive.has(value.definitionId!) || invalid(results.get(value.definitionId!)))
       visible.delete(name);
   return visible;
 }

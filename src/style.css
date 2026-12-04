@@ -205,6 +205,10 @@ button.primary:hover:not(:disabled), .navigation-open-url:hover {
 .dropdown svg {
   width: 16px;
 }
+.calculation-menu .dropdown { width: 220px; }
+.calculation-menu .dropdown button[aria-pressed="true"] { background: #eeecf8; color: var(--purple); }
+.calculation-notice { display: block; margin: 3px 0; color: #7a4c19; font-size: 11px; }
+.calculation-status { color: #7a4c19; }
 .workspace {
   display: flex;
   flex: 1;

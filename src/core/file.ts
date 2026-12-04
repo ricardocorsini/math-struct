@@ -358,6 +358,8 @@ function readBlock(
     case "equation": {
       if (typeof b.substitution !== "boolean" || !Number.isInteger(b.precision))
         throw new Error("Opções de equação inválidas.");
+      if (b.disabled !== undefined && typeof b.disabled !== "boolean")
+        throw new Error("Estado de cálculo da equação inválido.");
       if (
         b.product !== undefined &&
         b.product !== "dot" &&
@@ -380,6 +382,7 @@ function readBlock(
         unit: str(b.unit, 100),
         precision: num(b.precision, 1, 12),
         substitution: b.substitution,
+        ...(b.disabled === undefined ? {} : { disabled: b.disabled }),
       };
     }
     case "text": {
@@ -606,6 +609,9 @@ function readWorksheet(d: Record<string, unknown>): Worksheet {
   const indexBase = d.indexBase === undefined ? DEFAULT_INDEX_BASE : d.indexBase;
   if (indexBase !== 0 && indexBase !== 1)
     throw new Error("A base dos índices precisa ser 0 ou 1.");
+  const calculationMode = d.calculationMode;
+  if (calculationMode !== undefined && calculationMode !== "automatic" && calculationMode !== "manual")
+    throw new Error("Modo de cálculo inválido no arquivo.");
   const ids = new Set<string>();
   const { blocks, breaks, settings } =
     d.version === 1 ? migrateV1(d, ids) : readV2(d, ids);
@@ -615,6 +621,7 @@ function readWorksheet(d: Record<string, unknown>): Worksheet {
     documentId: d.documentId === undefined ? uid() : documentId(d.documentId),
     title,
     indexBase,
+    ...(calculationMode === undefined ? {} : { calculationMode }),
     ...(d.customUnits === undefined ? {} : { customUnits: readCustomUnits(d.customUnits) }),
     ...(d.modelInfo === undefined ? {} : { modelInfo: readModelInfo(d.modelInfo) }),
     ...(d.styles === undefined ? {} : { styles: readWorksheetStyles(d.styles) }),

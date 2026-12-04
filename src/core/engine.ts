@@ -99,6 +99,7 @@ export interface Binding {
   id: string;
   scope?: "global";
   pending?: boolean;
+  disabled?: boolean;
   value?: Value;
   fn?: { id: string; params: string[]; node: MathNode; scope: Scope };
   error?: string;
@@ -221,6 +222,8 @@ export interface Result extends DefinitionReferences {
   printTerms?: string[];
   printSubstitution?: string[];
   value?: Value;
+  hasValue?: boolean;
+  disabled?: boolean;
   number?: number;
   unit?: string;
   temperatureKind?: Temperature["kind"];
@@ -277,6 +280,7 @@ export function spokenEquation(block: Equation, result?: Result) {
   const expression = result?.spokenExpression ??
     (block.sourceFormat === "latex" ? "Rascunho na notação matemática" :
       block.source.trim() ? "Expressão " + block.source : "Equação vazia");
+  if (block.disabled) return `Equação desativada. ${block.source}`;
   if (result?.error) return `${expression}. Erro. ${result.error}`;
   if (result?.number !== undefined)
     return `${expression}. Resultado ${numberText(result.number, block.precision)}${result.unit ? ". Unidade " + speakUnit(result.unit) : ""}.`;
@@ -662,7 +666,7 @@ function symbol(name: string, scope: Scope, refs: DefinitionReferences): Value {
     recordDefinition(refs, name, binding.id);
     if (binding.error)
       throw new InvalidBinding(
-        `A definição de ${name} contém erro.`,
+        binding.disabled ? `A definição de ${name} está desativada.` : `A definição de ${name} contém erro.`,
         binding.diagnostic,
       );
     if (binding.value === undefined)
@@ -711,7 +715,7 @@ function resolveFunction(
   recordDefinition(refs, name, binding.id);
   if (!binding.fn || binding.error)
     throw new InvalidBinding(
-      `Função ${name} indisponível nesta posição.`,
+      binding.disabled ? `A função ${name} está desativada.` : `Função ${name} indisponível nesta posição.`,
       binding.diagnostic,
     );
   return binding.fn;
@@ -1555,6 +1559,22 @@ function equation(
   let name = "";
   const origin: Pick<Binding, "id" | "scope"> = { id: b.id };
   const declaredError = diagnosis ? new TracedError(diagnosis) : undefined;
+  if (b.disabled) {
+    const diagnostic = { regionId: b.id, message: "Equação desativada." };
+    result.disabled = true;
+    result.diagnostic = diagnostic;
+    try {
+      const header = definitionHeader(b);
+      result.name = header.name;
+      if (header.global) result.scope = origin.scope = "global";
+      for (const target of header.targets ?? (header.name ? [header.name] : []))
+        scope.set(target, { ...origin, disabled: true, error: diagnostic.message, diagnostic });
+      result.latex = b.sourceFormat === "latex" ? "" : expressionLatex(b.source, scope);
+    } catch {
+      // An inactive equation may contain an incomplete formula.
+    }
+    return result;
+  }
   try {
     const s = definitionHeader(b);
     name = s.name;
@@ -1611,6 +1631,7 @@ function equation(
       const assignments = s.targets ? assignmentValues(value, s.targets) : undefined;
       // A requested display unit cannot invalidate the mathematical binding.
       result.value = value;
+      result.hasValue = true;
       if (name) scope.set(name, { ...origin, value });
       if (assignments && s.targets)
         s.targets.forEach((target, i) => scope.set(target, { ...origin, value: assignments[i] }));
@@ -1659,7 +1680,7 @@ function equation(
   if (systems.length) result.systems = systems;
   return result;
 }
-function declarations(regions: readonly Block[]) {
+export function declarations(regions: readonly Block[]) {
   const headers = new Map<string, Declaration>();
   for (const block of regions) {
     if (block.kind !== "equation") continue;
@@ -1672,7 +1693,7 @@ function declarations(regions: readonly Block[]) {
   }
   return headers;
 }
-function globalScope(headers: ReadonlyMap<string, Declaration>, indexBase: IndexBase, scope: Scope & { units: UnitRegistry }) {
+function globalScope(headers: ReadonlyMap<string, Declaration>, indexBase: IndexBase, scope: Scope & { units: UnitRegistry }, included?: ReadonlySet<string>) {
   const units = scope.units;
   const globals = new Map<string, Declaration>();
   const results = new Map<string, Result>();
@@ -1684,7 +1705,7 @@ function globalScope(headers: ReadonlyMap<string, Declaration>, indexBase: Index
   }
   const cycles = circularDefinitions(globals, units.names);
   for (const { block, header } of headers.values()) {
-    if (!header.global) continue;
+    if (!header.global || (included && !included.has(block.id))) continue;
     const name = header.name;
     const primary = globals.get(name)!.block;
     if (primary.id !== block.id) {
@@ -1735,7 +1756,7 @@ function ordinaryPass(headers: ReadonlyMap<string, Declaration>, scope: Scope, i
     return result;
   };
 }
-type CalculationDocument = Pick<Worksheet, "blocks"> & Partial<Pick<Worksheet, "indexBase" | "customUnits">>;
+export type CalculationDocument = Pick<Worksheet, "blocks"> & Partial<Pick<Worksheet, "indexBase" | "customUnits">>;
 
 export function visibleGlobals(
   { blocks, indexBase = DEFAULT_INDEX_BASE, customUnits }: CalculationDocument,
@@ -2019,8 +2040,8 @@ function verification(
         recordDefinition(refs, origin.id, origin.id);
         const prior = results.get(origin.id);
         if (!prior) throw new Error("A equação de origem precisa estar antes da verificação.");
-        if (prior.error)
-          throw new InvalidBinding("A equação de origem contém erro.", prior.diagnostic);
+        if (prior.error || prior.disabled)
+          throw new InvalidBinding(prior.disabled ? "A equação de origem está desativada." : "A equação de origem contém erro.", prior.diagnostic);
         if (prior.value === undefined) throw new Error("A equação de origem não tem um resultado.");
         value = prior.value;
       }
@@ -2121,12 +2142,17 @@ export function tableColumnValues(
   }
 }
 
-function tableScope(regions: readonly Block[], units: UnitRegistry, results?: Map<string, Result>) {
+function tableScope(regions: readonly Block[], units: UnitRegistry, results?: Map<string, Result>, included?: ReadonlySet<string>) {
   const scope = Object.assign(new Map<string, Binding>(), { units });
   for (const table of regions) {
     if (table.kind !== "table" || table.mode !== "input") continue;
     let firstError: string | undefined;
     table.columns.forEach((column, j) => {
+      if (included && !included.has(table.id)) {
+        // An omitted table still owns its column identifiers in this snapshot.
+        scope.delete(TABLE_FUNCTION + ":" + column.id);
+        return;
+      }
       const parsed = tableColumnValues(column.unit, table.rows.map((row) => row[j]), units);
       let binding: Binding;
       if (parsed.issue) {
@@ -2140,7 +2166,7 @@ function tableScope(regions: readonly Block[], units: UnitRegistry, results?: Ma
       } else binding = { id: table.id, value: vector(parsed.values) };
       scope.set(TABLE_FUNCTION + ":" + column.id, binding);
     });
-    results?.set(table.id, tableResult(table.id, firstError));
+    if (!included || included.has(table.id)) results?.set(table.id, tableResult(table.id, firstError));
   }
   return scope;
 }
@@ -2149,7 +2175,7 @@ function linkedTable(table: DataTable, results: Map<string, Result>, units: Unit
   const origin = source && results.get(source.id);
   const value = origin?.value;
   if (!source || value === undefined || origin?.error) {
-    const report = tableResult(table.id, origin?.error
+    const report = tableResult(table.id, origin?.disabled ? "A equação vinculada está desativada." : origin?.error
       ? "A equação vinculada contém erro."
       : "Escolha uma equação calculada para preencher a tabela.");
     if (report.diagnostic && origin?.diagnostic) report.diagnostic.cause = origin.diagnostic;
@@ -2183,17 +2209,18 @@ export function calculate({
   blocks,
   indexBase = DEFAULT_INDEX_BASE,
   customUnits,
-}: CalculationDocument) {
+}: CalculationDocument, included?: ReadonlySet<string>) {
   const results = new Map<string, Result>();
   const regions = ordered(blocks);
   const byId = new Map(regions.map((block) => [block.id, block]));
   const headers = declarations(regions);
   const units = resolveUnits(customUnits);
   const { scope, results: globalResults } = globalScope(
-    headers, indexBase, tableScope(regions, units, results),
+    headers, indexBase, tableScope(regions, units, results, included), included,
   );
   const run = ordinaryPass(headers, scope, indexBase);
   for (const b of regions) {
+    if (included && !included.has(b.id)) continue;
     if (b.kind === "equation")
       results.set(b.id, globalResults.get(b.id) ?? run(b));
     if (b.kind === "plot") results.set(b.id, graph(b, scope, indexBase));
@@ -2203,23 +2230,27 @@ export function calculate({
   // Linked results may precede their source on the sheet.
   const equations = new Map(regions.filter((b) => b.kind === "equation").map((b) => [b.id, b]));
   for (const b of regions) {
+    if (included && !included.has(b.id)) continue;
     if (b.kind === "table" && b.mode === "result")
       results.set(b.id, linkedTable(b, results, units, equations.get(b.target)));
     if (b.kind !== "summary") continue;
-    const cause = results.get(b.target)?.diagnostic;
-    if (cause)
+    const origin = results.get(b.target);
+    const cause = origin?.diagnostic;
+    if (cause) {
+      const error = origin.disabled ? "A equação vinculada está desativada." : "O resultado vinculado contém erro.";
       results.set(b.id, {
         latex: "",
         symbols: [],
         dependencies: new Map(),
         definitionIds: new Set([b.target]),
-        error: "O resultado vinculado contém erro.",
+        error,
         diagnostic: {
           regionId: b.id,
-          message: "O resultado vinculado contém erro.",
+          message: error,
           cause,
         },
       });
+    }
   }
   return results;
 }

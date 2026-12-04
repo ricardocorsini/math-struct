@@ -46,7 +46,9 @@ import {
   X,
   ChartSpline,
 } from "lucide-react";
-import { calculate, spokenEquation } from "../core/engine";
+import { spokenEquation } from "../core/engine";
+import { isCalculated } from "../core/calculationPlan";
+import { useCalculation } from "./useCalculation";
 import { resolveUnits } from "../core/units";
 import {
   deserialize,
@@ -236,6 +238,7 @@ export function App() {
   const [side, setSide] = useState(() => window.innerWidth >= 850),
     [grid, setGrid] = useState(false),
     [fileMenu, setFileMenu] = useState(false);
+  const [calculationMenu, setCalculationMenu] = useState(false);
   const [modal, setModal] = useState<Modal>(null),
     [editSession, setEditSession] = useState<{
       target: EditTarget;
@@ -341,12 +344,12 @@ export function App() {
       ),
     [free, viewBlocks, doc.styles],
   );
-  const results = useMemo(
-    () => calculate({ blocks, indexBase: doc.indexBase, customUnits: doc.customUnits }),
-    [blocks, doc.indexBase, doc.customUnits],
-  );
-  const errors = [...results.values()].filter((r) => r.error).length;
-  const speech = selected?.kind === "equation" ? spokenEquation(selected, results.get(selected.id)) : "";
+  const session = useRef(0);
+  const calculation = useCalculation(doc, session.current);
+  const { results, stale } = calculation;
+  const errors = [...results].filter(([id, r]) => r.error && !stale.has(id)).length;
+  const speech = selected?.kind === "equation"
+    ? `${stale.has(selected.id) && !selected.disabled ? "Cálculo desatualizado. " : ""}${spokenEquation(selected, results.get(selected.id))}` : "";
   const lastSpeech = useRef({ id: "", text: "" });
   const [announcement, setAnnouncement] = useState("");
   useEffect(() => {
@@ -357,13 +360,13 @@ export function App() {
   }, [selection, speech]);
   const stage = useRef<HTMLDivElement>(null),
     menu = useRef<HTMLDivElement>(null),
+    calculationMenuElement = useRef<HTMLDivElement>(null),
     inputFile = useRef<HTMLInputElement>(null),
     inputImage = useRef<HTMLInputElement>(null);
   const imageTarget = useRef<string | null>(null),
     path = useRef<string | null>(null),
     saved = useRef<Worksheet>(doc);
-  const saveInProgress = useRef(false),
-    session = useRef(0);
+  const saveInProgress = useRef(false);
   const focusRequest = useRef(0);
   const printOrigin = useRef<{ opener: HTMLElement | null; region: string; session: number } | null>(null);
   const deletion = useRef<{ region: string; before: Worksheet } | null>(null);
@@ -394,13 +397,14 @@ export function App() {
     return () => clearTimeout(id);
   }, [notice]);
   useEffect(() => {
-    if (!fileMenu) return;
+    if (!fileMenu && !calculationMenu) return;
     function close(e: globalThis.PointerEvent) {
       if (!menu.current?.contains(e.target as Node)) setFileMenu(false);
+      if (!calculationMenuElement.current?.contains(e.target as Node)) setCalculationMenu(false);
     }
     window.addEventListener("pointerdown", close);
     return () => window.removeEventListener("pointerdown", close);
-  }, [fileMenu]);
+  }, [fileMenu, calculationMenu]);
   useEffect(() => {
     document.title = doc.title + " · MathStruct";
   }, [doc.title]);
@@ -1367,6 +1371,31 @@ export function App() {
     setFileMenu(false);
     setModal(kind);
   }
+  function recalculate(scope: "document" | "region" | "visible") {
+    if (!commitEditor()) return;
+    setCalculationMenu(false);
+    if (scope === "document") {
+      calculation.recalculate();
+      return;
+    }
+    if (scope === "region") {
+      if (selected && isCalculated(selected)) calculation.recalculate([selected.id]);
+      return;
+    }
+    const paper = document.querySelector<HTMLElement>(".editor-paper");
+    const viewport = paper?.closest(".stage")?.getBoundingClientRect();
+    if (!paper || !viewport) return;
+    const calculable = new Set(blocks.filter(isCalculated).map((block) => block.id));
+    const ids = [...paper.querySelectorAll<HTMLElement>("[data-region]")].flatMap((element) => {
+      const id = element.dataset.region!;
+      if (!calculable.has(id)) return [];
+      const rect = element.getBoundingClientRect();
+      return rect.right > Math.max(0, viewport.left) && rect.left < Math.min(innerWidth, viewport.right) &&
+        rect.bottom > Math.max(0, viewport.top) && rect.top < Math.min(innerHeight, viewport.bottom) ? [id] : [];
+    });
+    if (ids.length) calculation.recalculate(ids);
+    else setNotice("Nenhuma região de cálculo está visível.");
+  }
   function print() {
     if (outputOpen) return;
     const active = document.activeElement;
@@ -1404,6 +1433,11 @@ export function App() {
       if (navigationEditor || leavingLink || helpRequest || modal === "styles") return;
       if (tableEditor && !(control && k === "s")) return;
       if (k === "escape") {
+        if (calculationMenu) {
+          setCalculationMenu(false);
+          calculationMenuElement.current?.querySelector("button")?.focus();
+          return;
+        }
         if (editor) {
           finishEditor();
           return;
@@ -1664,6 +1698,7 @@ export function App() {
   };
   const regionActions: RegionProps = {
     results,
+    stale,
     symbolDocument: doc,
     styles: doc.styles,
     guides,
@@ -1822,6 +1857,28 @@ export function App() {
                 <Printer />
                 Imprimir / PDF
               </button>
+            </div>
+          )}
+        </div>
+        <div className="file-menu calculation-menu" ref={calculationMenuElement}>
+          <button onClick={() => setCalculationMenu(!calculationMenu)} aria-expanded={calculationMenu}>
+            <Activity size={16} /> Cálculo <ChevronDown size={12} />
+          </button>
+          {calculationMenu && (
+            <div className="dropdown">
+              <button aria-pressed={doc.calculationMode !== "manual"} onClick={() => {
+                if (!commitEditor()) return;
+                edit((d) => d.calculationMode === "manual" ? { ...d, calculationMode: undefined } : d);
+                setCalculationMenu(false);
+              }}>Cálculo automático</button>
+              <button aria-pressed={doc.calculationMode === "manual"} onClick={() => {
+                if (!commitEditor()) return;
+                edit((d) => d.calculationMode === "manual" ? d : { ...d, calculationMode: "manual" });
+                setCalculationMenu(false);
+              }}>Cálculo manual</button>
+              <button onClick={() => recalculate("region")} disabled={!selected || !isCalculated(selected)}>Recalcular região</button>
+              <button onClick={() => recalculate("visible")}>Recalcular parte visível</button>
+              <button onClick={() => recalculate("document")}>Recalcular documento</button>
             </div>
           )}
         </div>
@@ -2345,6 +2402,8 @@ export function App() {
               editSession.values.source !== selected.source
             }
             results={results}
+            stale={stale}
+            onRecalculate={() => recalculate("region")}
             update={(patch, g) => {
               if (!selected) return;
               updateId(selected.id, patch, g);
@@ -2389,16 +2448,25 @@ export function App() {
         )}
       </main>
       <footer className="status">
-        {errors ? (
+        {calculation.status === "running" ? (
+          <button className="calculation-status" onClick={calculation.cancel} aria-label="Cancelar cálculo">
+            Calculando… · Cancelar
+          </button>
+        ) : calculation.status === "cancelled" ? (
+          <span className="calculation-status" aria-live="polite">Cálculo cancelado</span>
+        ) : calculation.status === "failed" ? (
+          <span className="calculation-status" title={calculation.error} aria-live="polite">{calculation.error}</span>
+        ) : stale.size ? (
+          <span className="calculation-status" aria-live="polite">{stale.size} região(ões) para recalcular</span>
+        ) : errors ? (
           <button
             className="bad-status"
             title="Rastrear erros de cálculo"
             onClick={() => {
               if (!commitEditor()) return;
               const id =
-                results.get(selection)?.diagnostic?.regionId ??
-                [...results.values()].find((r) => r.diagnostic)?.diagnostic
-                  ?.regionId;
+                [...results].find(([id, r]) => id === selection && r.error && !stale.has(id))?.[1].diagnostic?.regionId ??
+                [...results].find(([id, r]) => r.error && !stale.has(id))?.[1].diagnostic?.regionId;
               if (id) jump(id, true);
             }}
           >
@@ -2409,6 +2477,7 @@ export function App() {
             <CheckCircle2 size={14} /> Cálculos atualizados
           </span>
         )}
+        {doc.calculationMode === "manual" && <span>Cálculo manual</span>}
         <span className="status-count">{viewBlocks.length} regiões</span>
         {liveSelection.length > 0 && (
           <span aria-live="polite" aria-label="Seleção de regiões">
@@ -2611,6 +2680,7 @@ export function App() {
             blocks={measureDoc.blocks}
             styles={measureDoc.styles}
             results={results}
+            stale={stale}
             onFollowLink={() => {}}
             navigationStatus={navigationStatus}
           />
@@ -2621,6 +2691,7 @@ export function App() {
         key={doc.documentId}
         doc={doc}
         results={results}
+        stale={stale}
         printing={printing}
         open={outputOpen}
         onApply={(position) => {

@@ -1,6 +1,6 @@
 # Formato do documento .mathstruct
 
-O MathStruct lê as versões 1 e 2 do arquivo JSON em UTF-8 e grava a versão 2. Uma região tem uma posição no documento inteiro. As informações que permitem imprimir uma folha no papel escolhido ficam em `print`. Os resultados e os gráficos são recalculados ao abrir.
+O MathStruct lê as versões 1 e 2 do arquivo JSON em UTF-8 e grava a versão 2. Uma região tem uma posição no documento inteiro. As informações que permitem imprimir uma folha no papel escolhido ficam em `print`. Em modo automático, os resultados e gráficos são recalculados ao abrir.
 
 ## Esquema e arquivos de referência
 
@@ -8,8 +8,8 @@ O [JSON Schema Draft 2020-12](../schemas/mathstruct.schema.json) valida a estrut
 
 | Versão | Campos obrigatórios na raiz | Campos opcionais na raiz |
 |---|---|---|
-| 1 | `format`, `version`, `title` e `pages`. Cada página exige `id`, `name` e `blocks`. | `documentId`, `indexBase`, `customUnits`, `modelInfo` e `styles` são reconhecidos pelo leitor atual quando fornecidos. |
-| 2 | `format`, `version`, `title`, `blocks` e `print`. A impressão exige `paper`, `orientation` e `breaks`. Cada quebra exige `id`, `name` e `startY`. | `documentId`, `indexBase`, `customUnits`, `modelInfo` e `styles`. Dentro de `print`, `margins` e `report` são opcionais. |
+| 1 | `format`, `version`, `title` e `pages`. Cada página exige `id`, `name` e `blocks`. | `documentId`, `indexBase`, `customUnits`, `modelInfo`, `styles` e `calculationMode` são reconhecidos pelo leitor atual quando fornecidos. |
+| 2 | `format`, `version`, `title`, `blocks` e `print`. A impressão exige `paper`, `orientation` e `breaks`. Cada quebra exige `id`, `name` e `startY`. | `documentId`, `indexBase`, `customUnits`, `modelInfo`, `styles` e `calculationMode`. Dentro de `print`, `margins` e `report` são opcionais. |
 
 Toda região exige `id`, `kind`, `label`, `x`, `y`, `w` e os campos próprios exigidos por seu tipo. `scratch`, `anchor`, `links` e `decoration` são opcionais. Um `label` vazio é válido. O identificador `format` é sempre `openstruct.mathstruct`. O leitor gera `documentId` quando o campo está ausente e usa base de índice 1 na ausência de `indexBase`.
 
@@ -41,6 +41,7 @@ Conserve propriedades desconhecidas ao editar arquivos externamente. Use `source
 | `documentId` | Identifica a memória de origem de uma seleção. Arquivos antigos recebem um ID na abertura, registrado ao salvar. **Salvar como** cria uma memória com ID próprio |
 | `title` | Nome da memória, usado no arquivo sugerido e no rodapé |
 | `indexBase` | Origem dos índices da memória. Aceita os inteiros `0` e `1`. Arquivos sem o campo usam `1` |
+| `calculationMode` | `automatic` ou `manual`. Arquivos sem o campo usam `automatic`. |
 | `customUnits` | Cadastro opcional de até 64 unidades, com `symbol`, `factor` e `reference`. |
 | `blocks` | Lista única de regiões do documento |
 | `modelInfo` | Ficha opcional da memória derivada de modelo, incluindo autoria, histórico e vista de abertura |
@@ -62,6 +63,14 @@ O cálculo percorre as regiões por `y` crescente, depois por `x` crescente. Em 
 Os parâmetros de uma função recebem seus valores na chamada. Os demais nomes conservam a definição visível na posição da função. Por exemplo, com `a := 2`, `f(x) := a*x` e depois `a := 10`, a expressão `a + f(3)` vale 16. O inspetor permite visitar as duas definições de `a`. Quando uma expressão usa um nome antes da primeira definição, o diagnóstico identifica o símbolo na região do uso e o inspetor permite saltar para a definição posterior.
 
 A região `summary` guarda o ID da equação de origem e mostra seu valor. Se a origem for removida, ela indica a ausência. A precisão exibida é expressa em algarismos significativos. Esse tipo é independente de `block.links`.
+
+## Recálculo e equações desativadas
+
+No menu **Cálculo**, escolha **Cálculo automático** ou **Cálculo manual**. Em modo manual, a memória conserva os últimos resultados da sessão e marca as regiões afetadas como desatualizadas. **Recalcular região** e **Recalcular parte visível** incluem os antecedentes da seleção e da área visível, mesmo quando estão fora da tela. **Recalcular documento** processa todas as regiões. Durante uma execução, é possível cancelar pelo rodapé.
+
+O inspetor registra **Desativar equação** no campo booleano opcional `disabled`. Uma definição desativada deixa de fornecer valor na sua posição e o diagnóstico dos dependentes remete à causa. A marca de rascunho continua indicando quais regiões omitir do relatório. Seus valores seguem disponíveis para o cálculo.
+
+O arquivo guarda o modo de cálculo e a marca de desativação. Ao reabrir em modo manual, os valores ficam pendentes até um comando de recálculo. A prévia de impressão e o PDF identificam resultados pendentes ou desatualizados.
 
 ## Âncoras e vínculos de navegação
 
@@ -107,7 +116,7 @@ Abrir o arquivo faz apenas a leitura. **Salvar** grava o formato 2 e **Salvar co
 
 | Tipo | Campos próprios |
 |---|---|
-| `equation` | `source`, `unit`, `precision` e `substitution`. Os campos opcionais `product`, `sourceFormat` e `appearance` descrevem o produto, o formato de rascunho visual e a apresentação da fórmula |
+| `equation` | `source`, `unit`, `precision` e `substitution`. Os campos opcionais `product`, `sourceFormat`, `appearance` e `disabled` descrevem o produto, o formato de rascunho visual, a apresentação da fórmula e o estado desativado |
 | `text` | `text` e `style`, com `body` ou `heading`. Em `text`, LF (U+000A) inicia um parágrafo e U+2028 insere uma quebra manual dentro dele. A quebra visual depende da largura |
 | `plot` | `expression`, `variable`, `start`, `end`, `xUnit`, `yUnit` e a lista opcional `series` |
 | `table` | `mode`, `target`, `columns` e `rows`. A origem pode ser entrada manual (`input`) ou resultado vinculado (`result`) |

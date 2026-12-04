@@ -50,7 +50,9 @@ export interface Equation extends Base {
   unit: string;
   precision: number;
   substitution: boolean;
+  disabled?: boolean;
 }
+export type CalculationMode = "automatic" | "manual";
 export interface Note extends Base {
   kind: "text";
   text: string;
@@ -146,6 +148,7 @@ export interface Worksheet {
   documentId: string;
   title: string;
   indexBase: IndexBase;
+  calculationMode?: CalculationMode;
   customUnits?: UnitDefinition[];
   modelInfo?: ModelInfo;
   styles?: WorksheetStyles;

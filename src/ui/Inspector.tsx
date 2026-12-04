@@ -1,4 +1,5 @@
 import { CalculationDiagnostics } from "./CalculationDiagnostics";
+import { calculationNotice } from "./calculationNotice";
 import { SymbolMeanings } from "./SymbolTools";
 import { useId, useState } from "react";
 import { resolveUnits } from "../core/units";
@@ -21,6 +22,7 @@ import {
   type Block, type IndexBase, type Plot, type PlotSeries, type Sheet, type Worksheet,
 } from "../core/model";
 import { numberText, type Result } from "../core/engine";
+import { isCalculated } from "../core/calculationPlan";
 import { PLOT_EVALUATION_LIMIT } from "../core/plotSampling";
 import { RootReportView } from "./RootReport";
 import { LinearSystemReportView } from "./LinearSystemReport";
@@ -392,6 +394,8 @@ interface Props {
   block?: Block;
   pendingEquation?: boolean;
   results: Map<string, Result>;
+  stale: ReadonlySet<string>;
+  onRecalculate: () => void;
   update: (patch: Partial<Block>, key?: string) => void;
   onOrder: (dir: number) => void;
   onRemovePage: () => void;
@@ -419,6 +423,8 @@ export function Inspector({
   block: b,
   pendingEquation,
   results,
+  stale,
+  onRecalculate,
   update,
   onOrder,
   onRemovePage,
@@ -443,7 +449,9 @@ export function Inspector({
   const mathLook = b?.kind === "equation" ? { ...baseMath, ...resolveMathAppearance(b, doc.styles) } : baseMath;
   const registry = resolveUnits(doc.customUnits);
   const [investigation, setInvestigation] = useState("");
-  const r = b && !pendingEquation ? results.get(b.id) : undefined;
+  const r = b && !pendingEquation && !(b.kind === "equation" && b.disabled) ? results.get(b.id) : undefined;
+  const calculation = b && calculationNotice(b, stale.has(b.id),
+    r ?? (b.kind === "summary" ? results.get(b.target) : undefined));
   const input = (prop: string, value: string) =>
     update({ [prop]: value }, prop);
   const allEquations = ordered(doc.blocks.filter((x) => x.kind === "equation"));
@@ -527,7 +535,9 @@ export function Inspector({
       ) : (
         <div className="inspector-content" key={b.id}>
           <div className="panel-kicker">{kindName[b.kind]}</div>
-          {!pendingEquation && (
+          {calculation && <p className="calculation-notice">{calculation}</p>}
+          {isCalculated(b) && <button className="outline wide" onClick={onRecalculate}>Recalcular esta região</button>}
+          {!pendingEquation && !(b.kind === "equation" && b.disabled) && (
             <CalculationDiagnostics
               blocks={doc.blocks}
               results={results}
@@ -558,6 +568,11 @@ export function Inspector({
           )}
           {b.kind === "equation" && (
             <>
+              <label className="switch">
+                <input type="checkbox" checked={b.disabled ?? false}
+                  onChange={(event) => update({ disabled: event.target.checked || undefined })} />
+                Desativar equação
+              </label>
               <Field
                 label={
                   b.sourceFormat === "latex" ? "Rascunho LaTeX" : "Expressão"

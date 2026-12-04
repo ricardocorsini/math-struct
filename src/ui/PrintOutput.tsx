@@ -42,6 +42,7 @@ export function PrintOutput({
   reportFileName,
   doc,
   results,
+  stale,
   printing,
   open,
   onClose,
@@ -50,6 +51,7 @@ export function PrintOutput({
 }: {
   doc: Worksheet;
   results: Map<string, Result>;
+  stale: ReadonlySet<string>;
   reportFileName: string;
   printing: boolean;
   open: boolean;
@@ -108,19 +110,23 @@ export function PrintOutput({
   const [cache, setCache] = useState<{
     document: Worksheet;
     layout: Worksheet;
+    results: Map<string, Result>;
+    stale: ReadonlySet<string>;
     boxes: PrintBox[];
   } | null>(null);
   const measured = cache?.document === doc ? cache.boxes : null;
-  const needsMeasure = (open || printing) && cache?.layout !== layout;
+  const needsMeasure = (open || printing) && (cache?.layout !== layout || cache.results !== results || cache.stale !== stale);
   useLayoutEffect(() => {
     if (measure.current && needsMeasure) {
       setCache({
         document: doc,
         layout,
+        results,
+        stale,
         boxes: measureRegions(measure.current, layout),
       });
     }
-  }, [doc, layout, needsMeasure]);
+  }, [doc, layout, needsMeasure, results, stale]);
   useEffect(() => {
     if (open && measured && !dialog.current?.open) dialog.current?.showModal();
   }, [open, measured]);
@@ -143,6 +149,7 @@ export function PrintOutput({
         blocks={layout.blocks}
         styles={doc.styles}
         results={results}
+        stale={stale}
       />
     </div>
   );
@@ -206,6 +213,7 @@ export function PrintOutput({
         doc={doc}
         index={n - 1}
         results={results}
+        stale={stale}
         projection={{ tile, scale, total }}
         page={{
           id: String(n),

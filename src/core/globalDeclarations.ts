@@ -112,7 +112,7 @@ export function circularDefinitions(
 ) {
   const edges = new Map<string, Set<string>>();
   for (const [name, { block, header }] of globals) {
-    if (block.sourceFormat === "latex") continue;
+    if (block.disabled || block.sourceFormat === "latex") continue;
     const syntax = formulaSyntax(block.source, unitNames);
     if (!syntax) continue;
     const found = new Set<string>();

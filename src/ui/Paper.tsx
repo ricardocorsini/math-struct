@@ -34,6 +34,7 @@ import type { PrintTile } from "../core/printPlan";
 import { LayoutOverlay } from "./LayoutOverlay";
 import type { Guide, RegionBox, RulerUnit } from "./layout";
 import type { Bounds } from "./viewport";
+import { calculationNotice } from "./calculationNotice";
 import { groupDelta, intersects } from "./selection";
 import { branchLabel, spokenEquation, texValue, type Result } from "../core/engine";
 import { Chart, PlotLegend, Sketch } from "./Graphics";
@@ -56,6 +57,7 @@ export interface RegionProps {
   symbolDocument?: Worksheet;
   styles?: WorksheetStyles;
   results: Map<string, Result>;
+  stale?: ReadonlySet<string>;
   grid?: boolean;
   selected?: string;
   selection?: readonly string[];
@@ -93,8 +95,8 @@ interface Props extends RegionProps {
   page: Sheet;
   index: number;
 }
-function EqView({ b, r, speech, appearance }: {
-  b: Equation; r?: Result; speech?: string; appearance?: MathAppearance;
+function EqView({ b, r, speech, appearance, stale }: {
+  b: Equation; r?: Result; speech?: string; appearance?: MathAppearance; stale: boolean;
 }) {
   const printing = useContext(PrintMath);
   if (!b.source)
@@ -107,6 +109,7 @@ function EqView({ b, r, speech, appearance }: {
   const cleanUnit = (u: string) => u.replace(/[@\s]/g, "").replaceAll("·", "*");
   const compact = Boolean(
     r?.name &&
+    !stale &&
     !r.evaluate &&
     literal &&
     !r.dependencies.size &&
@@ -129,11 +132,11 @@ function EqView({ b, r, speech, appearance }: {
           b.source + (r?.display ? (r.evaluate ? " " : " = ") + r.display : "")
         }
       >
-        {printing && r?.printTerms ? (
+        {!stale && printing && r?.printTerms ? (
           r.printTerms.map((term, i) => (
             <MathView key={i} latex={term} appearance={appearance} />
           ))
-        ) : r?.latex ? (
+        ) : !stale && r?.latex ? (
           <MathView latex={r.latex} appearance={appearance} />
         ) : (
           <code>{b.source}</code>
@@ -164,7 +167,7 @@ function EqView({ b, r, speech, appearance }: {
       {!r?.error && r?.systems?.map((report, i) => (
         <LinearSystemReportView key={i} report={report} presentation={printing ? "print" : "sheet"} />
       ))}
-      {r?.substitution && (
+      {!stale && r?.substitution && (
         <div className="substituted">
           {printing && r.printSubstitution ? (
             <>
@@ -198,6 +201,7 @@ export function RegionLayer({
   styles,
   origin,
   results,
+  stale,
   selected,
   selection = selected ? [selected] : [],
   selectionBlocks = blocks,
@@ -611,8 +615,11 @@ export function RegionLayer({
         />
       )}
       {(onSelect || printMath ? ordered(blocks) : blocks).map((b, index) => {
-        const r = results.get(b.id),
+        const reading = results.get(b.id),
+          outdated = stale?.has(b.id) ?? false,
+          r = b.kind === "equation" && b.disabled && !reading?.disabled ? undefined : reading,
           ref = b.kind === "summary" ? results.get(b.target) : undefined;
+        const calculation = calculationNotice(b, outdated, r ?? ref);
         const active = editing?.target.id === b.id ? editing : undefined;
         const appearance = b.kind === "equation" ? resolveMathAppearance(b, styles) : undefined;
         const overview = compact && !active;
@@ -621,7 +628,8 @@ export function RegionLayer({
         const attachments = canFollow && b.links?.filter((link) => !placed.some((item) => item.link.id === link.id));
         const regionName = b.label || (b.kind === "text" ? b.text :
           b.kind === "equation" ? "Equação" : b.kind === "verification" ? "Verificação" : b.kind);
-        const speech = onSelect && b.kind === "equation" ? spokenEquation(b, r) : undefined;
+        const speech = onSelect && b.kind === "equation"
+          ? [calculation, spokenEquation(b, r)].filter(Boolean).join(". ") : undefined;
         const descriptionId = speech && !active ? `${layerId}-fala-${index}` : undefined;
         const scratchMessage = b.scratch ? "Rascunho omitido do relatório" : undefined;
         const label =
@@ -786,7 +794,7 @@ export function RegionLayer({
                         appearance={appearance}
                       />
                     ) : (
-                      <EqView b={b} r={r} speech={speech} appearance={appearance} />
+                      <EqView b={b} r={r} speech={speech} appearance={appearance} stale={outdated} />
                     )}
                   </>
                 )}
@@ -838,7 +846,7 @@ export function RegionLayer({
                       )}
                       <strong>
                         {ref?.display ??
-                          (ref?.error
+                          (ref?.disabled ? "Equação de origem desativada" : ref?.error
                             ? "Resultado inválido"
                             : ref
                               ? "Sem resultado"
@@ -869,6 +877,7 @@ export function RegionLayer({
                     onJump={onJump}
                   />
                 )}
+                {calculation && <small className="calculation-notice">{calculation}</small>}
                 {r?.error && b.kind !== "verification" && (
                   <div className="formula-error">
                     <TriangleAlert size={13} />
@@ -975,6 +984,7 @@ export function Paper({
             blocks={page.blocks}
             styles={doc.styles}
             results={actions.results}
+            stale={actions.stale}
             origin={projection.tile}
           />
         </div>
