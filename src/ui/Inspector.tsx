@@ -1,6 +1,8 @@
 import { CalculationDiagnostics } from "./CalculationDiagnostics";
 import { SymbolMeanings } from "./SymbolTools";
 import { useId, useState } from "react";
+import { DEFAULT_NUMBER_FORMAT } from "../core/numberFormat";
+import { NumberFormatFields } from "./NumberFormatFields";
 import { resolveUnits } from "../core/units";
 import { unitSpelling, unitsByName } from "../core/syntax";
 import { manualLineBreak } from "./InlineEditor";
@@ -72,6 +74,28 @@ function Field({
         onChange={(e) => onChange(e.target.value)}
       />
     </label>
+  );
+}
+function CopyResult({ displayed, calculated }: { displayed: string; calculated: string }) {
+  const [feedback, setFeedback] = useState<{ copied: boolean; fallback?: string }>();
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setFeedback({ copied: true });
+    } catch {
+      setFeedback({ copied: false, fallback: text });
+    }
+  }
+  return (
+    <div className="result-copy">
+      <button className="text-button" onClick={() => void copy(displayed)}>Copiar valor exibido</button>
+      <button className="text-button" onClick={() => void copy(calculated)}>Copiar valor de cálculo</button>
+      {feedback && <small role="status">
+        {feedback.copied ? "Copiado para a área de transferência." : "Selecione e copie o texto abaixo."}
+      </small>}
+      {feedback?.fallback && <textarea className="mono" aria-label="Valor para copiar" rows={2}
+        value={feedback.fallback} readOnly onFocus={(event) => event.target.select()} />}
+    </div>
   );
 }
 function PlotSettings({
@@ -584,7 +608,7 @@ export function Inspector({
                   {[...registry.units.values()].map(({ definition, symbol }) => <option key={symbol} value={symbol}>{definition.factor} {definition.reference}</option>)}
                   {[...unitsByName.keys()].map(name => <option key={name} value={unitSpelling(name)} />)}
                 </datalist>
-                <label className="field">
+                {!b.numberFormat && !doc.numberFormat && <label className="field">
                   Algarismos
                   <select
                     value={b.precision}
@@ -598,8 +622,23 @@ export function Inspector({
                       </option>
                     ))}
                   </select>
-                </label>
+                </label>}
               </div>
+              <details className="geometry">
+                <summary>Formato do resultado</summary>
+                <label className="field">
+                  Formato numérico
+                  <select value={b.numberFormat ? "local" : "document"} onChange={(event) => {
+                    const inherited = doc.numberFormat ?? { ...DEFAULT_NUMBER_FORMAT, digits: b.precision };
+                    update({ numberFormat: event.target.value === "local" ? { ...inherited } : undefined });
+                  }}>
+                    <option value="document">Padrão da memória</option>
+                    <option value="local">Formato próprio</option>
+                  </select>
+                </label>
+                {b.numberFormat && <NumberFormatFields key={b.id} value={b.numberFormat}
+                  onChange={(numberFormat) => update({ numberFormat })} />}
+              </details>
               <details className="geometry">
                 <summary>Temperaturas e variações</summary>
                 <p>
@@ -734,6 +773,7 @@ export function Inspector({
                           : "Variação de temperatura"}
                       </small>
                     )}
+                    {r.fullPrecision !== undefined && <CopyResult key={b.id} displayed={r.display} calculated={r.fullPrecision} />}
                     <button
                       className="text-button"
                       onClick={() => onSummary(b.id)}

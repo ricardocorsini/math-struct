@@ -3,6 +3,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { calculate } from "../src/core/engine";
 import { deserialize, serialize } from "../src/core/file";
+import { DEFAULT_NUMBER_FORMAT } from "../src/core/numberFormat";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const ajv = new Ajv2020({ strict: true, strictTuples: false });
@@ -66,6 +67,21 @@ describe("esquema público do arquivo MathStruct", () => {
     expect(calculate(doc).get("soma")?.number).toBe(36);
     const saved = JSON.parse(serialize(doc)).blocks.find((b: { id: string }) => b.id === "carga");
     expect(saved.syntax.expression.args[0]).toEqual({ n: 8 });
+  });
+
+  it("valida preferências numéricas da memória e da equação", () => {
+    const raw = JSON.parse(read(current));
+    raw.numberFormat = { ...DEFAULT_NUMBER_FORMAT, notation: "decimal", digits: 0 };
+    const equation = raw.blocks.find((b: { id: string }) => b.id === "carga");
+    equation.numberFormat = { ...DEFAULT_NUMBER_FORMAT, notation: "fraction", maxDenominator: 32 };
+    const saved = serialize(deserialize(JSON.stringify(raw)));
+    expectConforming(JSON.parse(saved));
+    expect(deserialize(saved).blocks.find((block) => block.id === "carga")).toMatchObject({
+      numberFormat: equation.numberFormat,
+    });
+    equation.numberFormat.digits = 0;
+    expect(validate(raw)).toBe(false);
+    expect(() => deserialize(JSON.stringify(raw))).toThrow();
   });
 
   it.each([

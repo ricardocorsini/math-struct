@@ -1070,7 +1070,11 @@ kbd {
   display: block;
   margin: 7px 0;
   font-size: 21px;
+  overflow-wrap: anywhere;
 }
+.result-copy { display: grid; justify-items: start; margin: 6px 0; }
+.result-copy textarea { width: 100%; }
+.number-format-dialog .dialog-actions { flex-wrap: wrap; }
 .root-report, .linear-report {
   margin: 12px 0;
   padding: 10px;

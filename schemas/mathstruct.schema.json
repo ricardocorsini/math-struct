@@ -16,7 +16,8 @@
       "items": { "$ref": "#/$defs/unitDefinition" }
     },
     "modelInfo": { "$ref": "#/$defs/modelInfo" },
-    "styles": { "$ref": "#/$defs/worksheetStyles" }
+    "styles": { "$ref": "#/$defs/worksheetStyles" },
+    "numberFormat": { "$ref": "#/$defs/numberFormat" }
   },
   "oneOf": [
     { "$ref": "#/$defs/version1" },
@@ -157,6 +158,21 @@
         { "$ref": "#/$defs/verification" }
       ]
     },
+    "numberFormat": {
+      "type": "object",
+      "required": ["notation", "digits", "maxDenominator", "trailingZeros", "decimalSeparator", "zeroThreshold", "mixedFractions"],
+      "properties": {
+        "notation": { "enum": ["auto", "decimal", "significant", "scientific", "engineering", "fraction"] },
+        "digits": { "type": "integer", "minimum": 0, "maximum": 12 },
+        "maxDenominator": { "type": "integer", "minimum": 1, "maximum": 10000 },
+        "trailingZeros": { "type": "boolean" },
+        "decimalSeparator": { "enum": ["comma", "point"] },
+        "zeroThreshold": { "type": "number", "minimum": 0 },
+        "mixedFractions": { "type": "boolean" }
+      },
+      "if": { "properties": { "notation": { "not": { "const": "decimal" } } } },
+      "then": { "properties": { "digits": { "type": "integer", "minimum": 1 } } }
+    },
     "equation": {
       "type": "object", "required": ["kind", "source", "unit", "precision", "substitution"],
       "properties": {
@@ -165,6 +181,7 @@
         "sourceFormat": { "const": "latex" },
         "unit": { "$ref": "#/$defs/unitText" },
         "precision": { "type": "integer", "minimum": 1, "maximum": 12 },
+        "numberFormat": { "$ref": "#/$defs/numberFormat" },
         "substitution": { "type": "boolean" },
         "product": { "enum": ["dot", "juxtaposed"] },
         "appearance": { "$ref": "#/$defs/mathAppearance" },

@@ -35,7 +35,7 @@ import { LayoutOverlay } from "./LayoutOverlay";
 import type { Guide, RegionBox, RulerUnit } from "./layout";
 import type { Bounds } from "./viewport";
 import { groupDelta, intersects } from "./selection";
-import { branchLabel, spokenEquation, texValue, type Result } from "../core/engine";
+import { branchLabel, spokenEquation, type Result } from "../core/engine";
 import { Chart, PlotLegend, Sketch } from "./Graphics";
 import { MathView, PrintMath, VisualEditor } from "./MathView";
 import { TablePreview } from "./TableEditor";
@@ -108,13 +108,15 @@ function EqView({ b, r, speech, appearance }: {
   const compact = Boolean(
     r?.name &&
     !r.evaluate &&
+    !r.explicitNumberFormat &&
     literal &&
     !r.dependencies.size &&
     !b.substitution &&
     (!b.unit || cleanUnit(literal[1] ?? "") === cleanUnit(b.unit)),
   );
-  const valueLatex = r?.collectionLatex ??
-    (r?.number === undefined ? "" : texValue(r.number, r.unit ?? "", b.precision));
+  const valueLatex = r?.collectionLatex ?? r?.numberLatex ?? "";
+  const approximate = r?.numberDisplay?.startsWith("≈");
+  const equality = approximate ? "" : "=";
   const description = [speech ?? spokenEquation(b, r), r?.symbols.map(symbolDescription).join("; ")]
     .filter(Boolean).join(" ");
   return (
@@ -126,7 +128,7 @@ function EqView({ b, r, speech, appearance }: {
         role="math"
         aria-description={description}
         aria-label={
-          b.source + (r?.display ? (r.evaluate ? " " : " = ") + r.display : "")
+          b.source + (r?.display ? (r.evaluate || approximate ? " " : " = ") + r.display : "")
         }
       >
         {printing && r?.printTerms ? (
@@ -140,14 +142,11 @@ function EqView({ b, r, speech, appearance }: {
         )}
         {r?.display && !compact && (
           <>
-            {!printing && <span className="equals">=</span>}
+            {!printing && equality && <span className="equals">{equality}</span>}
             <strong className="numeric-result">
               <MathView
                 appearance={appearance}
-                latex={
-                  (printing ? "=" : "") +
-                  valueLatex
-                }
+                latex={(printing ? equality : "") + valueLatex}
               />
             </strong>
           </>
@@ -173,16 +172,14 @@ function EqView({ b, r, speech, appearance }: {
               ))}
               <MathView
                 appearance={appearance}
-                latex={"=" + valueLatex}
+                latex={equality + valueLatex}
               />
             </>
           ) : (
             <MathView
               appearance={appearance}
               latex={
-                r.substitution +
-                " = " +
-                valueLatex
+                r.substitution + equality + valueLatex
               }
             />
           )}

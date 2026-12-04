@@ -31,6 +31,7 @@ import {
   matrix, matrixLine, matrixProduct, transpose, MAX_MATRIX_SIDE, type Matrix,
 } from "./matrix";
 import { linearResidual, solveLinearSystem, type LinearSystemReport } from "./linearSystem";
+import { DEFAULT_NUMBER_FORMAT, resultNumberFormatter, type NumberFormat } from "./numberFormat";
 
 import {
   builtins,
@@ -228,6 +229,10 @@ export interface Result extends DefinitionReferences {
   roots?: RootReport[];
   systems?: LinearSystemReport[];
   display?: string;
+  numberDisplay?: string;
+  numberLatex?: string;
+  fullPrecision?: string;
+  explicitNumberFormat?: boolean;
   collectionLatex?: string;
   matrixSize?: { height: number; width: number };
   substitution?: string;
@@ -279,7 +284,7 @@ export function spokenEquation(block: Equation, result?: Result) {
       block.source.trim() ? "Expressão " + block.source : "Equação vazia");
   if (result?.error) return `${expression}. Erro. ${result.error}`;
   if (result?.number !== undefined)
-    return `${expression}. Resultado ${numberText(result.number, block.precision)}${result.unit ? ". Unidade " + speakUnit(result.unit) : ""}.`;
+    return `${expression}. Resultado ${result.numberDisplay ?? numberText(result.number, block.precision)}${result.unit ? ". Unidade " + speakUnit(result.unit) : ""}.`;
   return result?.display ? `${expression}. Resultado ${result.display}.` : expression + ".";
 }
 const isUnit = (a: Value): a is Unit =>
@@ -1285,7 +1290,7 @@ export function texUnit(u: string) {
     .replaceAll("³", "^{3}")
     .replaceAll("⁴", "^{4}")}}`;
 }
-function texNumber(n: number, p = 12) {
+function texNumber(n: number, p: number) {
   return numberText(n, p)
     .replace(",", "{,}")
     .replace(/E([+-]?\d+)/, "\\times 10^{$1}");
@@ -1543,6 +1548,7 @@ function equation(
   scope: Scope,
   indexBase: IndexBase,
   diagnosis?: DiagnosticStep,
+  defaultNumberFormat?: NumberFormat,
 ): Result {
   const result: Result = {
     latex: "",
@@ -1614,23 +1620,39 @@ function equation(
       if (name) scope.set(name, { ...origin, value });
       if (assignments && s.targets)
         s.targets.forEach((target, i) => scope.set(target, { ...origin, value: assignments[i] }));
-      const display = ({ n, u }: ReturnType<typeof measure>) =>
-        quantityText(n, u, b.precision);
+      const format = b.numberFormat ?? defaultNumberFormat;
+      const formatNumber = resultNumberFormatter(format ?? { ...DEFAULT_NUMBER_FORMAT, digits: b.precision });
+      result.explicitNumberFormat = format !== undefined;
+      const presentation = ({ n, u }: ReturnType<typeof measure>) => {
+        const numeric = formatNumber(n);
+        return {
+          numeric: numeric.text,
+          text: numeric.text + (u ? " " + unitText(u) : ""),
+          latex: numeric.latex + (u ? "\\," + texUnit(u) : ""),
+          fullPrecision: String(n) + (u ? " " + u : ""),
+        };
+      };
       if (isVector(value)) {
-        const parts = value.elements.map((item) => measure(item, b.unit, scope.units));
-        result.display = "[" + parts.map(display).join("; ") + "]";
-        result.collectionLatex = texVector(parts.map(({ n, u }) => texValue(n, u, b.precision)));
+        const parts = value.elements.map((item) => presentation(measure(item, b.unit, scope.units)));
+        result.display = "[" + parts.map((item) => item.text).join("; ") + "]";
+        result.collectionLatex = texVector(parts.map((item) => item.latex));
+        result.fullPrecision = "[" + parts.map((item) => item.fullPrecision).join("; ") + "]";
       } else if (isMatrix(value)) {
-        const parts = value.rows.map((row) => row.map((item) => measure(item, b.unit, scope.units)));
+        const parts = value.rows.map((row) => row.map((item) => presentation(measure(item, b.unit, scope.units))));
         result.matrixSize = { height: parts.length, width: parts[0].length };
-        result.display = matrixLine(parts.map((row) => row.map(display)));
-        result.collectionLatex = texMatrix(parts.map((row) => row.map(({ n, u }) => texValue(n, u, b.precision))));
+        result.display = matrixLine(parts.map((row) => row.map((item) => item.text)));
+        result.collectionLatex = texMatrix(parts.map((row) => row.map((item) => item.latex)));
+        result.fullPrecision = matrixLine(parts.map((row) => row.map((item) => item.fullPrecision)));
       } else {
         const v = measure(value, b.unit, scope.units);
         result.number = v.n;
         result.unit = v.u;
         result.temperatureKind = isTemperature(value) ? value.kind : undefined;
-        result.display = display(v);
+        const presented = presentation(v);
+        result.numberDisplay = presented.numeric;
+        result.numberLatex = presented.latex;
+        result.display = presented.text;
+        result.fullPrecision = presented.fullPrecision;
       }
       if (branches.length) result.branches = branches;
       if (b.substitution && result.dependencies.size) {
@@ -1672,7 +1694,7 @@ function declarations(regions: readonly Block[]) {
   }
   return headers;
 }
-function globalScope(headers: ReadonlyMap<string, Declaration>, indexBase: IndexBase, scope: Scope & { units: UnitRegistry }) {
+function globalScope(headers: ReadonlyMap<string, Declaration>, indexBase: IndexBase, scope: Scope & { units: UnitRegistry }, numberFormat?: NumberFormat) {
   const units = scope.units;
   const globals = new Map<string, Declaration>();
   const results = new Map<string, Result>();
@@ -1700,12 +1722,12 @@ function globalScope(headers: ReadonlyMap<string, Declaration>, indexBase: Index
         }),
       );
     } else {
-      results.set(block.id, equation(block, scope, indexBase, cycles.get(name)));
+      results.set(block.id, equation(block, scope, indexBase, cycles.get(name), numberFormat));
     }
   }
   return { scope, results };
 }
-function ordinaryPass(headers: ReadonlyMap<string, Declaration>, scope: Scope, indexBase: IndexBase) {
+function ordinaryPass(headers: ReadonlyMap<string, Declaration>, scope: Scope, indexBase: IndexBase, numberFormat?: NumberFormat) {
   const pending = new Map<string, string[]>();
   for (const { block, header } of headers.values()) {
     if (header.global) continue;
@@ -1717,7 +1739,7 @@ function ordinaryPass(headers: ReadonlyMap<string, Declaration>, scope: Scope, i
     }
   }
   return (block: Equation) => {
-    const result = equation(block, scope, indexBase);
+    const result = equation(block, scope, indexBase, undefined, numberFormat);
     const header = headers.get(block.id)?.header;
     for (const name of header ? header.targets ?? [header.name] : []) {
       const queue = pending.get(name);
@@ -1735,7 +1757,7 @@ function ordinaryPass(headers: ReadonlyMap<string, Declaration>, scope: Scope, i
     return result;
   };
 }
-type CalculationDocument = Pick<Worksheet, "blocks"> & Partial<Pick<Worksheet, "indexBase" | "customUnits">>;
+type CalculationDocument = Pick<Worksheet, "blocks"> & Partial<Pick<Worksheet, "indexBase" | "customUnits" | "numberFormat">>;
 
 export function visibleGlobals(
   { blocks, indexBase = DEFAULT_INDEX_BASE, customUnits }: CalculationDocument,
@@ -2183,6 +2205,7 @@ export function calculate({
   blocks,
   indexBase = DEFAULT_INDEX_BASE,
   customUnits,
+  numberFormat,
 }: CalculationDocument) {
   const results = new Map<string, Result>();
   const regions = ordered(blocks);
@@ -2190,9 +2213,9 @@ export function calculate({
   const headers = declarations(regions);
   const units = resolveUnits(customUnits);
   const { scope, results: globalResults } = globalScope(
-    headers, indexBase, tableScope(regions, units, results),
+    headers, indexBase, tableScope(regions, units, results), numberFormat,
   );
-  const run = ordinaryPass(headers, scope, indexBase);
+  const run = ordinaryPass(headers, scope, indexBase, numberFormat);
   for (const b of regions) {
     if (b.kind === "equation")
       results.set(b.id, globalResults.get(b.id) ?? run(b));

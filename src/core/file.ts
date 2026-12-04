@@ -8,6 +8,7 @@ import {
 import { MAX_CELL_LENGTH, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, tableColumnIdentifier } from "./table";
 import { formulaSyntax } from "./syntax";
 import { MODEL_LIMITS, validateRevision, type ModelInfo } from "./modelInfo";
+import { MAX_DENOMINATOR, MAX_FORMAT_DIGITS, NUMBER_NOTATIONS, type NumberFormat } from "./numberFormat";
 import {
   COLOR, EMPHASIS, MAX_NAMED_STYLES, MAX_NOTE_LENGTH, MAX_STYLE_NAME,
   TEXT_ALIGNMENTS, TEXT_FONTS, TEXT_ROLES, insideSurrogate, normalizeText, paragraphsOf,
@@ -59,6 +60,23 @@ function num(v: unknown, min: number, max = Number.MAX_SAFE_INTEGER) {
   if (typeof v !== "number" || !Number.isFinite(v) || v < min || v > max)
     throw new Error("Coordenada ou propriedade numérica inválida.");
   return v;
+}
+function readNumberFormat(raw: unknown): NumberFormat {
+  const f = obj(raw);
+  const notation = NUMBER_NOTATIONS.find((choice) => choice === f.notation);
+  if (!notation || !Number.isInteger(f.digits) || !Number.isInteger(f.maxDenominator) ||
+      typeof f.trailingZeros !== "boolean" || typeof f.mixedFractions !== "boolean" ||
+      (f.decimalSeparator !== "comma" && f.decimalSeparator !== "point"))
+    throw new Error("Formato numérico inválido no arquivo.");
+  return {
+    notation,
+    digits: num(f.digits, notation === "decimal" ? 0 : 1, MAX_FORMAT_DIGITS),
+    maxDenominator: num(f.maxDenominator, 1, MAX_DENOMINATOR),
+    trailingZeros: f.trailingZeros,
+    decimalSeparator: f.decimalSeparator,
+    zeroThreshold: num(f.zeroThreshold, 0, Number.MAX_VALUE),
+    mixedFractions: f.mixedFractions,
+  };
 }
 function uniqueId(v: unknown, ids: Set<string>) {
   const id = str(v, 100);
@@ -379,6 +397,7 @@ function readBlock(
         source: str(b.source),
         unit: str(b.unit, 100),
         precision: num(b.precision, 1, 12),
+        ...(b.numberFormat === undefined ? {} : { numberFormat: readNumberFormat(b.numberFormat) }),
         substitution: b.substitution,
       };
     }
@@ -618,6 +637,7 @@ function readWorksheet(d: Record<string, unknown>): Worksheet {
     ...(d.customUnits === undefined ? {} : { customUnits: readCustomUnits(d.customUnits) }),
     ...(d.modelInfo === undefined ? {} : { modelInfo: readModelInfo(d.modelInfo) }),
     ...(d.styles === undefined ? {} : { styles: readWorksheetStyles(d.styles) }),
+    ...(d.numberFormat === undefined ? {} : { numberFormat: readNumberFormat(d.numberFormat) }),
     blocks,
     print: { ...settings, breaks },
   };

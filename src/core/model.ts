@@ -1,6 +1,7 @@
 import { paperGeometry, type PaperGeometry, type PrintSettings } from "./paper";
 import type { TableColumn } from "./table";
 import type { ModelInfo } from "./modelInfo";
+import type { NumberFormat } from "./numberFormat";
 import { inlineLinks, type NavigationLink } from "./navigation";
 import { expressionOperand, type VerificationOperand, type VerificationOperator } from "./verification";
 import {
@@ -49,6 +50,7 @@ export interface Equation extends Base {
   product?: "dot" | "juxtaposed";
   unit: string;
   precision: number;
+  numberFormat?: NumberFormat;
   substitution: boolean;
 }
 export interface Note extends Base {
@@ -149,6 +151,7 @@ export interface Worksheet {
   customUnits?: UnitDefinition[];
   modelInfo?: ModelInfo;
   styles?: WorksheetStyles;
+  numberFormat?: NumberFormat;
   blocks: Block[];
   print: PrintSettings & { breaks: PageBreak[] };
 }

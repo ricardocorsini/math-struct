@@ -8,8 +8,8 @@ O [JSON Schema Draft 2020-12](../schemas/mathstruct.schema.json) valida a estrut
 
 | Versão | Campos obrigatórios na raiz | Campos opcionais na raiz |
 |---|---|---|
-| 1 | `format`, `version`, `title` e `pages`. Cada página exige `id`, `name` e `blocks`. | `documentId`, `indexBase`, `customUnits`, `modelInfo` e `styles` são reconhecidos pelo leitor atual quando fornecidos. |
-| 2 | `format`, `version`, `title`, `blocks` e `print`. A impressão exige `paper`, `orientation` e `breaks`. Cada quebra exige `id`, `name` e `startY`. | `documentId`, `indexBase`, `customUnits`, `modelInfo` e `styles`. Dentro de `print`, `margins` e `report` são opcionais. |
+| 1 | `format`, `version`, `title` e `pages`. Cada página exige `id`, `name` e `blocks`. | `documentId`, `indexBase`, `customUnits`, `modelInfo`, `styles` e `numberFormat` são reconhecidos pelo leitor atual quando fornecidos. |
+| 2 | `format`, `version`, `title`, `blocks` e `print`. A impressão exige `paper`, `orientation` e `breaks`. Cada quebra exige `id`, `name` e `startY`. | `documentId`, `indexBase`, `customUnits`, `modelInfo`, `styles` e `numberFormat`. Dentro de `print`, `margins` e `report` são opcionais. |
 
 Toda região exige `id`, `kind`, `label`, `x`, `y`, `w` e os campos próprios exigidos por seu tipo. `scratch`, `anchor`, `links` e `decoration` são opcionais. Um `label` vazio é válido. O identificador `format` é sempre `openstruct.mathstruct`. O leitor gera `documentId` quando o campo está ausente e usa base de índice 1 na ausência de `indexBase`.
 
@@ -45,6 +45,7 @@ Conserve propriedades desconhecidas ao editar arquivos externamente. Use `source
 | `blocks` | Lista única de regiões do documento |
 | `modelInfo` | Ficha opcional da memória derivada de modelo, incluindo autoria, histórico e vista de abertura |
 | `styles` | Catálogos opcionais de estilos de parágrafo e de matemática, padrões e fundo da memória |
+| `numberFormat` | Preferência opcional para a apresentação numérica dos resultados da memória |
 | `block.id`, `kind`, `label` | Identidade estável, tipo e descrição da região |
 | `block.anchor`, `block.links` | Nome opcional da âncora e lista de vínculos de navegação da região |
 | `block.decoration` | Borda e fundo opcionais da região |
@@ -61,7 +62,23 @@ O cálculo percorre as regiões por `y` crescente, depois por `x` crescente. Em 
 
 Os parâmetros de uma função recebem seus valores na chamada. Os demais nomes conservam a definição visível na posição da função. Por exemplo, com `a := 2`, `f(x) := a*x` e depois `a := 10`, a expressão `a + f(3)` vale 16. O inspetor permite visitar as duas definições de `a`. Quando uma expressão usa um nome antes da primeira definição, o diagnóstico identifica o símbolo na região do uso e o inspetor permite saltar para a definição posterior.
 
-A região `summary` guarda o ID da equação de origem e mostra seu valor. Se a origem for removida, ela indica a ausência. A precisão exibida é expressa em algarismos significativos. Esse tipo é independente de `block.links`.
+A região `summary` guarda o ID da equação de origem e mostra seu valor com o formato da origem. Se a origem for removida, ela indica a ausência. Esse tipo é independente de `block.links`.
+
+## Formato dos resultados
+
+Use **Arquivo → Formato dos resultados…** para definir o padrão da memória. No inspetor da equação, abra **Formato do resultado** para escolher **Formato próprio** ou voltar a **Padrão da memória**. O leitor usa `block.numberFormat`, depois o `numberFormat` da raiz e, na ausência de ambos, a apresentação automática em algarismos significativos definida por `block.precision`.
+
+| Campo de `numberFormat` | Valores |
+|---|---|
+| `notation` | `auto`, `decimal`, `significant`, `scientific`, `engineering` ou `fraction`. A notação de engenharia usa um expoente múltiplo de 3. |
+| `digits` | Inteiro de 0 a 12 para `decimal` e de 1 a 12 nas outras notações. Controla casas decimais em `decimal` e algarismos significativos nas demais, quando aplicável. |
+| `trailingZeros` | Booleano que mantém zeros finais até a quantidade de dígitos definida. |
+| `decimalSeparator` | `comma` ou `point`. |
+| `zeroThreshold` | Número finito a partir de zero. Magnitudes abaixo desse limiar aparecem como zero na unidade de saída. |
+| `maxDenominator` | Inteiro de 1 a 10.000 para limitar o denominador na notação de fração. |
+| `mixedFractions` | Booleano que apresenta uma fração imprópria com parte inteira e parte fracionária. |
+
+O editor, a prévia e o PDF usam a mesma preferência. A fração recebe `≈` quando o limite do denominador exige aproximação. Na área do resultado no inspetor, **Copiar valor exibido** inclui a unidade formatada. **Copiar valor de cálculo** preserva todos os dígitos necessários para recuperar o número na unidade de saída, com ponto decimal e expoente `e` quando necessário. O arquivo guarda as preferências. A precisão de cálculo e as fórmulas dependentes usam os valores do motor.
 
 ## Âncoras e vínculos de navegação
 
@@ -107,7 +124,7 @@ Abrir o arquivo faz apenas a leitura. **Salvar** grava o formato 2 e **Salvar co
 
 | Tipo | Campos próprios |
 |---|---|
-| `equation` | `source`, `unit`, `precision` e `substitution`. Os campos opcionais `product`, `sourceFormat` e `appearance` descrevem o produto, o formato de rascunho visual e a apresentação da fórmula |
+| `equation` | `source`, `unit`, `precision` e `substitution`. Os campos opcionais `product`, `sourceFormat`, `appearance` e `numberFormat` descrevem o produto, o formato de rascunho visual, a apresentação da fórmula e a apresentação do resultado |
 | `text` | `text` e `style`, com `body` ou `heading`. Em `text`, LF (U+000A) inicia um parágrafo e U+2028 insere uma quebra manual dentro dele. A quebra visual depende da largura |
 | `plot` | `expression`, `variable`, `start`, `end`, `xUnit`, `yUnit` e a lista opcional `series` |
 | `table` | `mode`, `target`, `columns` e `rows`. A origem pode ser entrada manual (`input`) ou resultado vinculado (`result`) |

@@ -1,4 +1,5 @@
 import { UnitSettings } from "./UnitSettings";
+import { DocumentNumberFormat } from "./NumberFormatFields";
 import { version } from "../../package.json";
 import { flushSync } from "react-dom";
 import {
@@ -140,7 +141,7 @@ import { instantiateWorkbook, lessonPlacement, lessonRegions } from "../data/wor
 import { verificationSides } from "../core/verification";
 import { MIN_ZOOM, MAX_ZOOM, zoomPercent } from "./viewport";
 
-type Modal = "templates" | "model" | "replace" | "units" | "styles" | null;
+type Modal = "templates" | "model" | "replace" | "units" | "styles" | "numberFormat" | null;
 type BrowserLocation = { folder: ReturnType<typeof browserFolderFiles>; member: string };
 type LinkPoint = { regionId: string; linkId: string };
 type DocumentReturn = {
@@ -166,6 +167,7 @@ const modalTitles = {
   replace: "Trocar de documento?",
   units: "Unidades do documento",
   styles: "Estilos da memória",
+  numberFormat: "Formato dos resultados",
 };
 const instruments = [
   { kind: "equation", name: "Equação", Icon: SquareFunction },
@@ -342,8 +344,8 @@ export function App() {
     [free, viewBlocks, doc.styles],
   );
   const results = useMemo(
-    () => calculate({ blocks, indexBase: doc.indexBase, customUnits: doc.customUnits }),
-    [blocks, doc.indexBase, doc.customUnits],
+    () => calculate({ blocks, indexBase: doc.indexBase, customUnits: doc.customUnits, numberFormat: doc.numberFormat }),
+    [blocks, doc.indexBase, doc.customUnits, doc.numberFormat],
   );
   const errors = [...results.values()].filter((r) => r.error).length;
   const speech = selected?.kind === "equation" ? spokenEquation(selected, results.get(selected.id)) : "";
@@ -1362,7 +1364,7 @@ export function App() {
     if (selected) focusRegion(selected.id);
     else requestAnimationFrame(() => menu.current?.querySelector("button")?.focus());
   }
-  function openModelDialog(kind: "templates" | "model") {
+  function openDocumentDialog(kind: "templates" | "model" | "numberFormat") {
     if (!commitEditor()) return;
     setFileMenu(false);
     setModal(kind);
@@ -1797,17 +1799,18 @@ export function App() {
                 <Save />
                 Salvar como…
               </button>
-              <button onClick={() => openModelDialog("templates")}>
+              <button onClick={() => openDocumentDialog("templates")}>
                 <BookOpen />
                 Novo a partir de modelo…
               </button>
               {doc.modelInfo && (
-                <button onClick={() => openModelDialog("model")}>
+                <button onClick={() => openDocumentDialog("model")}>
                   <FileText />
                   Ficha do modelo…
                 </button>
               )}
               <button onClick={openUnits}>Unidades do documento…</button>
+              <button onClick={() => openDocumentDialog("numberFormat")}>Formato dos resultados…</button>
               <button onClick={openStyles}>Estilos da memória…</button>
               <button onClick={() => openHelp()}><CircleHelp /> Central de ajuda…</button>
               <button
@@ -2002,7 +2005,7 @@ export function App() {
                 Oscilador amortecido
               </button>
               {doc.modelInfo && (
-                <button className="example-link" onClick={() => openModelDialog("model")}>
+                <button className="example-link" onClick={() => openDocumentDialog("model")}>
                   <FileText size={15} />
                   Ficha do modelo
                 </button>
@@ -2547,17 +2550,23 @@ export function App() {
             role="dialog"
             aria-modal="true"
             aria-label={modal === "replace" ? "Trocar documento" : modalTitles[modal]}
-            className={"dialog" + (modal === "templates" || modal === "model" ? " model-dialog" : "")}
+            className={"dialog" + (modal === "templates" || modal === "model" ? " model-dialog" : "") +
+              (modal === "numberFormat" ? " number-format-dialog" : "")}
           >
             <div className="dialog-title">
               <h2>{modalTitles[modal]}</h2>
-              <button aria-label="Fechar" onClick={() => setModal(null)} autoFocus={modal === "templates" || modal === "model"}>
+              <button aria-label="Fechar" onClick={() => setModal(null)} autoFocus={modal === "templates" || modal === "model" || modal === "numberFormat"}>
                 <X size={18} />
               </button>
             </div>
             {modal === "units" ? (
               <UnitSettings definitions={doc.customUnits ?? []} onClose={() => setModal(null)} onApply={customUnits => {
                 edit(d => ({ ...d, customUnits: customUnits.length ? customUnits : undefined }));
+                setModal(null);
+              }} />
+            ) : modal === "numberFormat" ? (
+              <DocumentNumberFormat value={doc.numberFormat} onClose={() => setModal(null)} onApply={(numberFormat) => {
+                edit(d => d.numberFormat === numberFormat ? d : { ...d, numberFormat });
                 setModal(null);
               }} />
             ) : modal === "templates" ? (
